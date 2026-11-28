@@ -5,6 +5,7 @@ Usage:
   uni2fm.py [FILE]            convert FILE (or stdin) -> stdout
   uni2fm.py --text "සිංහල"     convert a string
   uni2fm.py --srt IN.srt      convert only subtitle text lines (keep index/timing)
+  uni2fm.py --map other.json ...   use another mapping file (same schema)
   uni2fm.py --runs [FILE]     output JSON runs: [{"text": ..., "fm": true|false}]
                               (fm=false runs are Latin/other text: draw them with a
                                normal font, because FM fonts remap ASCII to Sinhala)
@@ -16,15 +17,23 @@ import re
 import sys
 
 _HERE = os.path.dirname(os.path.abspath(__file__))
-with open(os.path.join(_HERE, "fm_mapping.json"), encoding="utf-8") as _f:
-    M = json.load(_f)
+DEFAULT_MAP = "fm_mapping.json"
+ZWJ, ZWNJ, HAL = "\u200d", "\u200c", "\u0dca"
+SINHALA = re.compile(r"[\u0d80-\u0dff\u200c\u200d]")
 
-ZWJ, ZWNJ, HAL = "‍", "‌", "්"
-VOW, CON, SIG = M["vowels"], M["consonants"], M["signs"]
-PRE, ANU, LIG, PUN = M["prebase"], M["anusvara"], M["ligatures"], M["punctuation"]
-CONJ = sorted(M["conjuncts"].items(), key=lambda kv: -len(kv[0]))
-RAK, YAN, REP = M["rakaransaya"], M["yansaya"], M["repaya"]
-SINHALA = re.compile(r"[඀-෿‌‍]")
+
+def load_mapping(path):
+    """Load a mapping JSON (same schema as fm_mapping.json) into the module."""
+    global M, VOW, CON, SIG, PRE, ANU, LIG, PUN, CONJ, RAK, YAN, REP
+    with open(path, encoding="utf-8") as f:
+        M = json.load(f)
+    VOW, CON, SIG = M["vowels"], M["consonants"], M["signs"]
+    PRE, ANU, LIG, PUN = M["prebase"], M["anusvara"], M["ligatures"], M["punctuation"]
+    CONJ = sorted(M["conjuncts"].items(), key=lambda kv: -len(kv[0]))
+    RAK, YAN, REP = M["rakaransaya"], M["yansaya"], M["repaya"]
+
+
+load_mapping(os.path.join(_HERE, DEFAULT_MAP))
 
 
 def _is_con(ch):
@@ -79,6 +88,8 @@ def _syllable(s, i):
         cons = base
         if sign == "ේ" and single and not medial and (single + HAL) in LIG:
             cons, suf = LIG[single + HAL], ""   # කේ = fla, but චේ = fÉ
+        elif sign in ("ො", "ෝ") and single and not medial and (single + "ා") in LIG:
+            cons, suf = LIG[single + "ා"], suf[len(SIG["ා"]):]   # ISI: දො = »à
         return pre + cons + rep + medial + suf + anu, i
 
     if sign and (single + sign if single else None) in lig:
@@ -163,6 +174,8 @@ def main(argv):
     for a in it:
         if a == "--text":
             text = next(it)
+        elif a == "--map":
+            load_mapping(next(it))
         elif a in ("--srt", "--runs"):
             mode = a[2:]
         elif a in ("-h", "--help"):
